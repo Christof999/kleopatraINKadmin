@@ -1,0 +1,43 @@
+rules_version = '2';
+// Regeln für das gesamte Firebase-Projekt (Website + Admin).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'info@soergel-design.de',
+          'info@kleopatra-ink.com'
+        ];
+    }
+
+    function isImageUpload() {
+      return request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Galerie mit Wasserzeichen – öffentlich lesbar.
+    match /gallery/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImageUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Originale ohne Wasserzeichen (für Flickr/Pixsy) – nur Admins.
+    match /originals/{fileName} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isImageUpload();
+    }
+
+    match /wannados/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImageUpload();
+      allow delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
