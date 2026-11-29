@@ -9,10 +9,7 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
-      input: {
-        main: path.resolve(__dirname, 'index.html'),
-        admin: path.resolve(__dirname, 'admin.html'),
-      },
+      input: { admin: path.resolve(__dirname, 'admin.html') },
     },
   },
 });

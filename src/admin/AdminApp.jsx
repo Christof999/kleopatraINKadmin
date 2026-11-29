@@ -4,16 +4,14 @@ import {
   deleteField,
   doc,
   getDocs,
-  limit,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
   deleteDoc,
 } from 'firebase/firestore';
 import { ref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject } from 'firebase/storage';
-import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithEmailAndPassword, signOut, onAuthStateChanged } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState, Suspense, lazy } from 'react';
 import { TATTOO_STYLES, WANNADO_TARGETS } from '../constants/styles';
 import LuckyWheel, { formatSegment, segmentColor } from '../components/LuckyWheel';
@@ -256,7 +254,7 @@ export default function AdminApp() {
     if (!db || !user) return;
     const parts = [];
     try {
-      const wSnap = await getDocs(query(collection(db, 'wannados'), limit(200)));
+      const wSnap = await getDocs(collection(db, 'wannados'));
       setWannadoRows(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (e) {
       parts.push(`Wanna-dos: ${e.message || String(e)}`);
@@ -281,7 +279,7 @@ export default function AdminApp() {
       setGalleryRows([]);
       return undefined;
     }
-    const galleryQuery = query(collection(db, 'gallery'), limit(200));
+    const galleryQuery = collection(db, 'gallery');
     return onSnapshot(
       galleryQuery,
       (snap) => {
@@ -308,7 +306,7 @@ export default function AdminApp() {
       return undefined;
     }
 
-    const piercingQuery = query(collection(db, 'piercingPrices'), limit(200));
+    const piercingQuery = collection(db, 'piercingPrices');
     return onSnapshot(
       piercingQuery,
       (snap) => {
@@ -366,7 +364,7 @@ export default function AdminApp() {
       return undefined;
     }
 
-    const usersQuery = query(collection(db, 'users'), limit(500));
+    const usersQuery = collection(db, 'users');
     return onSnapshot(
       usersQuery,
       (snap) => {
@@ -405,6 +403,25 @@ export default function AdminApp() {
         return;
       }
       setAuthPassword('');
+    } catch (err) {
+      setAuthError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPasswordReset = async () => {
+    if (!auth) return;
+    const email = authEmail.trim().toLowerCase();
+    if (!isAdminEmail(email)) {
+      setAuthError('Bitte oben eine freigeschaltete Admin-E-Mail eintragen.');
+      return;
+    }
+    setAuthError('');
+    setBusy(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setStatus(`Link zum Zurücksetzen wurde an ${email} geschickt.`);
     } catch (err) {
       setAuthError(err.message || String(err));
     } finally {
@@ -531,7 +548,9 @@ export default function AdminApp() {
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
-          downloadUrl: payload.originalSrc || payload.src,
+          downloadUrl: payload.originalPath
+            ? await getDownloadURL(ref(storage, payload.originalPath))
+            : payload.src,
           docId: galleryId,
           style: payload.style || '',
           piece: payload.piece || '',
@@ -576,13 +595,13 @@ export default function AdminApp() {
         /* Update ebenfalls fehlgeschlagen — Network down. */
       }
     }
-  }, [db, auth]);
+  }, [db, auth, storage]);
 
   const retryFlickrUpload = (row) => {
     if (!row?.id || !row?.src) return;
     triggerFlickrUpload(row.id, {
       src: row.src,
-      originalSrc: row.originalSrc,
+      originalPath: row.originalPath,
       style: row.style,
       piece: row.piece,
     });
@@ -630,23 +649,24 @@ export default function AdminApp() {
             );
           });
 
-        // Original unter gallery/orig_* — nutzt bestehende Storage-Regel match /gallery/{fileName}
-        // (kein separater Pfad gallery-originals/, der ggf. noch nicht deployed ist)
-        const [originalSrc, src] = await Promise.all([
-          uploadOne(galFile, `gallery/orig_${baseId}.${extOrig}`, galFile.type),
+        // Original ohne Wasserzeichen: originals/ ist laut storage.rules nur für Admins lesbar.
+        // In der öffentlichen Galerie steht nur der Pfad, nie eine Download-URL (die wäre ein Freifahrtschein).
+        const originalPath = `originals/${baseId}.${extOrig}`;
+        const [, src] = await Promise.all([
+          uploadOne(galFile, originalPath, galFile.type),
           uploadOne(uploadFile, `gallery/${baseId}.${ext}`, uploadFile.type),
         ]);
 
         const created = await addDoc(collection(db, 'gallery'), {
           src,
-          originalSrc,
+          originalPath,
           style: galStyle,
           ...(piece ? { piece } : {}),
           createdAt: serverTimestamp(),
           flickr: { status: 'pending', startedAt: new Date().toISOString() },
         });
         // Flickr: Original ohne Wasserzeichen (Pixsy). Website nutzt src mit Wasserzeichen.
-        triggerFlickrUpload(created.id, { src, originalSrc, style: galStyle, piece });
+        triggerFlickrUpload(created.id, { src, originalPath, style: galStyle, piece });
         ok += 1;
         setGalUploadProgress(Math.round(((i + 1) / galFiles.length) * 100));
       }
@@ -1032,8 +1052,12 @@ export default function AdminApp() {
             />
           </div>
           {authError && <p className="admin-error">{authError}</p>}
+          {status && <p className="admin-status">{status}</p>}
           <button type="submit" className="btn-primary" disabled={busy || !auth}>
             Anmelden
+          </button>
+          <button type="button" className="admin-btn-ghost" onClick={onPasswordReset} disabled={busy || !auth}>
+            Passwort vergessen?
           </button>
         </form>
         </div>
@@ -1483,7 +1507,8 @@ export default function AdminApp() {
             <div className="admin-card">
               <h3 className="admin-h3">User bearbeiten</h3>
               <p className="admin-lead cormorant">
-                Ändere hier die gespeicherten Kontaktdaten des Kunden. Das Passwort bleibt dabei unverändert.
+                Ändere hier die gespeicherten Kontaktdaten des Kunden. Login-E-Mail und Passwort des
+                Kunden-Accounts bleiben dabei unverändert.
               </p>
               <form className="admin-form" onSubmit={submitCustomer}>
                 <div className="admin-row">
@@ -1508,7 +1533,7 @@ export default function AdminApp() {
                 </div>
                 <div className="admin-row">
                   <div className="field admin-field-inline">
-                    <label>E-Mail</label>
+                    <label>Kontakt-E-Mail</label>
                     <input
                       type="email"
                       value={customerEmail}

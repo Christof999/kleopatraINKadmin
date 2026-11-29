@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../fonts';
 import AdminApp from './AdminApp';
 import AdminErrorBoundary from './AdminErrorBoundary';
 import '../styles.css';

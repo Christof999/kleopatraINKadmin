@@ -110,8 +110,9 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
   const { downloadUrl, docId, style, piece } = body;
-  if (!downloadUrl) {
-    return res.status(400).json({ success: false, error: 'downloadUrl fehlt' });
+  // Nur Bilder aus dem eigenen Firebase Storage holen, keine beliebigen URLs.
+  if (!downloadUrl || !String(downloadUrl).startsWith('https://firebasestorage.googleapis.com/')) {
+    return res.status(400).json({ success: false, error: 'downloadUrl fehlt oder ist kein Firebase-Storage-Link' });
   }
 
   // 1. Original-Bild aus Firebase Storage holen

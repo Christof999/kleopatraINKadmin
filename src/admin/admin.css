@@ -157,6 +157,11 @@
   margin-top: 8px;
 }
 
+.admin-login .admin-btn-ghost {
+  margin-top: 12px;
+  width: 100%;
+}
+
 .admin-error {
   color: var(--gold-bright);
   font-family: 'Cormorant Garamond', serif;

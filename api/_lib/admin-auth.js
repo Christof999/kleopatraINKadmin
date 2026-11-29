@@ -21,7 +21,7 @@ export function getBearerToken(req) {
 }
 
 // Prüft den Firebase ID-Token gegen die Google Identity Toolkit API und gibt die
-// E-Mail zurück, wenn der Nutzer ein freigeschalteter Admin ist – sonst null.
+// E-Mail zurück, wenn der Nutzer ein freigeschalteter Admin mit bestätigter E-Mail ist – sonst null.
 export async function verifyAdminToken(idToken) {
   const apiKey =
     process.env.VITE_FIREBASE_API_KEY ||
@@ -40,7 +40,7 @@ export async function verifyAdminToken(idToken) {
     if (!r.ok) return null;
     const data = await r.json();
     const user = data?.users?.[0];
-    if (!user) return null;
+    if (!user || user.emailVerified !== true) return null;
     const email = String(user.email || '').trim().toLowerCase();
     return getAdminEmails().has(email) ? email : null;
   } catch {

@@ -1,4 +1,6 @@
 rules_version = '2';
+// Regeln für das gesamte Firebase-Projekt (Website + Admin).
+// Deploy: firebase deploy --only firestore:rules,storage --project kleopatraink-a4dc1
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -7,11 +9,23 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return request.auth != null
+      return isSignedIn()
+        && request.auth.token.email_verified == true
         && request.auth.token.email in [
           'info@soergel-design.de',
           'info@kleopatra-ink.com'
         ];
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Felder, die Kunden selbst pflegen dürfen. Glücksrad-Felder (wheelSpinAvailable,
+    // wheelSpinHistory, wheelUpdatedAt) schreibt nur der Server (api/spin.js, Admin SDK)
+    // oder das Studio im Admin.
+    function profileFields() {
+      return ['uid', 'email', 'firstName', 'lastName', 'fullName', 'phone', 'createdAt', 'updatedAt'];
     }
 
     match /gallery/{docId} {
@@ -35,9 +49,12 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow create: if isSignedIn() && request.auth.uid == uid;
-      allow read, update: if isSignedIn() && request.auth.uid == uid;
-      allow read, update, delete: if isAdmin();
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(profileFields());
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields());
+      allow create, update, delete: if isAdmin();
     }
   }
 }
